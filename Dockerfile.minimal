@@ -1,0 +1,21 @@
+# syntax=docker/dockerfile:1
+#
+# Minimal runtime image: a single static Go binary on an empty base image.
+# The site itself (index.html + assets/) is bind-mounted from the repository at
+# runtime, so there is no Node.js build step and no site files in the image.
+
+FROM golang:1.22-alpine AS build
+WORKDIR /src
+COPY go.mod server.go ./
+ENV CGO_ENABLED=0
+RUN go build -trimpath -ldflags="-s -w" -o /out/cambridge-dbml .
+
+FROM scratch
+COPY --from=build /out/cambridge-dbml /cambridge-dbml
+ENV SITE_DIR=/site \
+    LISTEN_ADDR=0.0.0.0:8081 \
+    GOMAXPROCS=1 \
+    GOMEMLIMIT=24MiB
+USER 65532:65532
+EXPOSE 8081
+ENTRYPOINT ["/cambridge-dbml"]

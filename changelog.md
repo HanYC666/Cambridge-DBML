@@ -7,6 +7,11 @@
 - Added Docker as a supported production deployment of the static browser app,
   using a multi-stage Vite and Go build and localhost-only port 8011 via Compose.
 - Added a non-root container runtime, health check, and hardened Compose defaults.
+- Added a minimal Docker deployment (`compose.minimal.yaml` and
+  `Dockerfile.minimal`) that builds only the Go server on a `scratch` base,
+  serves `index.html` and `assets/` from a read-only bind mount of the
+  checkout, and caps the container at 32 MB, 0.15 CPU, and 16 processes on
+  localhost port 8081.
 
 ### Changed
 
@@ -14,6 +19,8 @@
   hosting, Pi Zero W, frontend development, and the archived Flask app.
 - Clarified browser file-saving requirements, native Go and legacy Flask
   listener defaults, deployment artifacts, and independent test commands.
+- Documented the minimal Docker deployment, its resource limits, verify
+  commands, and the fact that the default Compose file still binds port 8011.
 
 ## 2026-10-14 - v0.5.1
 

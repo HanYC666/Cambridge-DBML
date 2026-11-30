@@ -1,0 +1,35 @@
+# Minimal deployment for Cambridge DBML.
+#
+#   docker compose -f compose.minimal.yaml up -d --build
+#
+# The container serves index.html and assets/ straight from this directory
+# (read-only bind mount), so site edits need no rebuild. Only the small Go
+# static server is baked into the image. The host port is bound to loopback
+# only; publishing is done by the Cloudflare tunnel pointing at
+# http://127.0.0.1:8081.
+
+services:
+  cambridge-dbml:
+    build:
+      context: .
+      dockerfile: Dockerfile.minimal
+    image: cambridge-dbml:minimal
+    ports:
+      - "127.0.0.1:8081:8081"
+    volumes:
+      - ./:/site:ro
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 32m
+    memswap_limit: 32m
+    cpus: 0.15
+    pids_limit: 16
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "1"

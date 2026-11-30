@@ -32,6 +32,7 @@ experiment with SQLite behaviour, but the warning remains visible.
 | Goal | Method | Default address / output |
 | --- | --- | --- |
 | Run or self-host the current app in a container | [Docker Compose](#docker-deployment) (supported production method) | `http://127.0.0.1:8011/` |
+| Self-host with minimal CPU/RAM, serving the checkout directly | [Minimal Docker deployment](#minimal-docker-deployment-site-served-from-the-checkout) | `http://127.0.0.1:8081/` |
 | Develop the current frontend | [Vite](#static-website-development) | `http://127.0.0.1:5173/` (or the port printed by Vite) |
 | Deploy to GitHub Pages or another static host | [Static build](#static-website-hosting) | `github-static/dist/` |
 | Host without Docker | [Native Go server](#native-go-server) | `http://127.0.0.1:8011/` with the command below |
@@ -105,6 +106,46 @@ Keep the explicit `127.0.0.1` binding; omitting it publishes the port on all
 host interfaces by default. After a rebuild, stop and remove the old container
 and repeat the run command to deploy the new image.
 
+### Minimal Docker deployment (site served from the checkout)
+
+`compose.minimal.yaml` is a supported low-resource alternative to the image
+above. It builds only the dependency-free Go server into a single static
+binary on an empty `scratch` base, with no Node.js/Vite build and no website
+files in the image. The repository is bind-mounted read-only at `/site`, so
+`index.html` and `assets/` are served straight from the checkout. Editing the
+website therefore needs no rebuild, and nothing else in the checkout is
+reachable: the server only serves `/` and `/assets/`.
+
+```bash
+docker compose -f compose.minimal.yaml up -d --build
+```
+
+Open **http://127.0.0.1:8081/**. The published port is bound to IPv4 loopback
+only, so public hosting must go through Cloudflare Tunnel or another same-host
+TLS reverse proxy pointed at `http://127.0.0.1:8081`. The container runs as a
+non-root user with a read-only filesystem, dropped Linux capabilities, no new
+privileges, and `restart: unless-stopped`. Compose also caps it at 32 MB of
+memory (24 MiB Go heap limit, no swap), 0.15 CPU, and 16 processes; the server
+idles around 1-2 MB of RAM.
+
+Only rebuild when `server.go` or `go.mod` changes. Website edits take effect
+immediately through the bind mount, without a restart. Manage the minimal
+deployment with the same commands plus `-f compose.minimal.yaml`:
+
+```bash
+docker compose -f compose.minimal.yaml ps
+docker compose -f compose.minimal.yaml logs -f
+docker compose -f compose.minimal.yaml restart
+docker compose -f compose.minimal.yaml down
+```
+
+This path expects the checked-in root `index.html` and `assets/` to be the
+release you want to serve; regenerate them from `github-static` when the
+frontend changes. Both Compose files define the same project and service, so
+they replace each other: run one at a time. The default `compose.yaml` uses
+port 8011, this file uses port 8081, and both rely on Docker's own
+`unless-stopped` restart policy instead of a separate systemd unit.
+
 ### Verify the deployment
 
 ```bash
@@ -117,6 +158,18 @@ curl -I http://127.0.0.1:8011/syntax.html
 Expected: HTTP 200 for HTML and WASM (with `application/wasm` for the latter),
 405 for POST, and 301 to `/#syntax` for the legacy syntax URL. Compose
 should display the host port as `127.0.0.1:8011->8011/tcp`.
+
+For the minimal deployment, run the same checks against port 8081:
+
+```bash
+curl -I http://127.0.0.1:8081/
+curl -I http://127.0.0.1:8081/assets/vendor/sql-wasm.wasm
+curl -i -X POST http://127.0.0.1:8081/
+curl -I http://127.0.0.1:8081/syntax.html
+```
+
+The expected results are identical, and `docker compose -f
+compose.minimal.yaml ps` should show `127.0.0.1:8081->8081/tcp`.
 
 ## Static Website Development
 
@@ -279,7 +332,9 @@ Archived Flask regression tests (after installing the legacy dependencies):
 (cd deprecated-flask && .venv/bin/python -m unittest discover -s tests)
 ```
 
-The Docker image build also runs the Go server tests. Use the Docker
+The full Docker image build also runs the Go server tests. The minimal
+`Dockerfile.minimal` build compiles the server without running them, so keep
+`go test ./...` in the workflow when changing `server.go`. Use the Docker
 [verification commands](#verify-the-deployment) to check the running
 container. Browser tests use the Vite development server.
 
@@ -290,6 +345,8 @@ github-static/                           Current browser application and tests
 github-static/dist/                      Generated static deployment bundle (ignored)
 Dockerfile                               Multi-stage frontend/Go container build
 compose.yaml                             Localhost-only Docker deployment
+Dockerfile.minimal                       Single-binary container build for the minimal deployment
+compose.minimal.yaml                     Minimal loopback-only deployment serving the checkout on port 8081
 .dockerignore                            Docker build-context exclusions
 server.go, server_test.go                Read-only Go static server and tests
 go.mod                                   Go module configuration
